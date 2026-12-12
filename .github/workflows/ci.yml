@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.14']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests
+        shell: bash
+        run: |
+          if ! compgen -G 'tests/test_*.py' > /dev/null; then
+            if compgen -G 'scripts/*.py' > /dev/null; then
+              echo '::error::Python scripts exist but no unit test files were found.'
+              exit 1
+            fi
+            echo 'No Python scripts or unit tests in this revision.'
+            exit 0
+          fi
+
+          python -m pip install 'python-docx>=1,<2'
+          python -B -m unittest discover -s tests -v
