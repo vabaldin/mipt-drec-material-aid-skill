@@ -3,6 +3,7 @@ import argparse
 from contextlib import closing
 import errno
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,14 +52,15 @@ class Broker:
             expected_keys.add("assignments")
         if request.keys() != expected_keys:
             raise ValueError
-        if operation == "receipts":
-            return self.receipts(case)
         with closing(sqlite3.connect(case / "state.sqlite3")) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            if operation == "receipts":
+                return self.receipt_snapshot(case, db, establish=True)
             if operation == "assign":
                 if self.get(db, "status", "draft") != "draft":
                     raise ValueError
-                totals = self.assign(case, request["assignments"])
+                receipts = self.receipt_snapshot(case, db, establish=False)
+                totals = self.assign(case, request["assignments"], receipts)
                 self.put(db, "totals", totals)
                 return {"status": "assigned"}
             if operation == "status":
@@ -100,7 +102,24 @@ class Broker:
             clean_receipts.append(clean)
         return {"schema_version": 1, "currency": "RUB", "receipts": clean_receipts}
 
-    def assign(self, case, assignments):
+    def receipt_snapshot(self, case, db, *, establish):
+        expected = self.get(db, "receipt_fingerprint", None)
+        if expected is None and not establish:
+            raise ValueError("Review receipts before assigning items")
+        receipts = self.receipts(case)
+        serialized = json.dumps(receipts, sort_keys=True, separators=(",", ":"))
+        fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        if expected is None:
+            db.execute(
+                "INSERT INTO state VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+                ("receipt_fingerprint", json.dumps(fingerprint)),
+            )
+            expected = self.get(db, "receipt_fingerprint", None)
+        if expected != fingerprint:
+            raise ValueError("Receipt data changed after review")
+        return receipts
+
+    def assign(self, case, assignments, receipts):
         categories = json.loads((case / "categories.json").read_text())
         if not isinstance(categories, dict) or any(
             not isinstance(subcategories, list)
@@ -111,7 +130,7 @@ class Broker:
         if not isinstance(assignments, dict):
             raise ValueError
         items = {}
-        for receipt in self.receipts(case)["receipts"]:
+        for receipt in receipts["receipts"]:
             if receipt["status"] != "ready" or receipt["operation"] != "purchase":
                 raise ValueError
             for item in receipt["items"]:

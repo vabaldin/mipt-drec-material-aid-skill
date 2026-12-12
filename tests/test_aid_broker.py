@@ -45,6 +45,7 @@ class BrokerTests(unittest.TestCase):
             {"id": "r1-1", "amount_kopecks": 12990},
         ]}
         with patch.object(self.broker, "receipts", return_value={"receipts": [receipt]}):
+            self.call("receipts")
             with self.assertRaisesRegex(ValueError, "Invalid category map"):
                 self.call("assign", assignments={"r1-1": ["medical", "harm"]})
 
@@ -55,14 +56,42 @@ class BrokerTests(unittest.TestCase):
             {"id": "r1-2", "amount_kopecks": 10},
         ]}
         with patch.object(self.broker, "receipts", return_value={"receipts": [receipt]}):
+            self.call("receipts")
             with self.assertRaises(ValueError):
                 self.call("assign", assignments={"r1-1": ["medical", "pharmacy"]})
             self.assertEqual(
-                self.broker.assign(self.case, {
+                self.call("assign", assignments={
                     "r1-1": ["medical", "pharmacy"], "r1-2": ["medical", "pharmacy"],
                 }),
-                {"medical": {"pharmacy": 13000}},
+                {"status": "assigned"},
             )
+        with sqlite3.connect(self.case / "state.sqlite3") as db:
+            self.addCleanup(db.close)
+            self.assertEqual(self.broker.get(db, "totals", None), {"medical": {"pharmacy": 13000}})
+
+    def test_assignment_requires_review_and_rejects_replaced_receipt_data(self):
+        (self.case / "categories.json").write_text(json.dumps({"medical": ["pharmacy"]}))
+        receipt = {"status": "ready", "operation": "purchase", "items": [
+            {"id": "r1-1", "name": "First product", "amount_kopecks": 12990},
+        ]}
+        reviewed = {"receipts": [receipt]}
+        replaced = {"receipts": [{**receipt, "items": [
+            {**receipt["items"][0], "name": "Different product"},
+        ]}]}
+        assignments = {"r1-1": ["medical", "pharmacy"]}
+        with patch.object(self.broker, "receipts", return_value=reviewed) as extract:
+            with self.assertRaisesRegex(ValueError, "Review receipts"):
+                self.call("assign", assignments=assignments)
+            extract.assert_not_called()
+            self.assertEqual(self.call("receipts"), reviewed)
+            extract.return_value = replaced
+            with self.assertRaisesRegex(ValueError, "changed after review"):
+                self.call("assign", assignments=assignments)
+            with self.assertRaisesRegex(ValueError, "changed after review"):
+                self.call("receipts")
+            extract.return_value = reviewed
+            self.assertEqual(self.call("receipts"), reviewed)
+            self.assertEqual(self.call("assign", assignments=assignments), {"status": "assigned"})
 
 
 class RestartTests(unittest.TestCase):
