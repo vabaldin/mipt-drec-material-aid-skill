@@ -169,7 +169,7 @@ def register_scan(job_dir, scan, revision):
 
 def signed_scan(job_dir: Path) -> Path | None:
     try:
-        with locked(job_dir):
+        with locked(job_dir, blocking=False):
             current = state(job_dir)
             if not current.get("printed"):
                 return None
