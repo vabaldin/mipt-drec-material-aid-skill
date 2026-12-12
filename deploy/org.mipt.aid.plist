@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.mipt.aid</string>
+  <key>UserName</key><string>aid</string>
+  <key>GroupName</key><string>aid-clients</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/aid/.venv/bin/python</string>
+    <string>/opt/aid/scripts/aid.py</string>
+    <string>--socket</string><string>/var/run/aid/aid.sock</string>
+    <string>serve</string>
+    <string>--cases</string><string>/var/db/aid/cases</string>
+    <string>--socket-gid</string><string>REPLACE_WITH_AID_CLIENTS_GID</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
