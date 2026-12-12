@@ -141,12 +141,8 @@ def print_job(job_dir):
             command = [sys.executable, str(base / "aid_print_linux.py"), str(path)]
         else:
             return False
-    result = subprocess.run(command, check=False)
-    if result.returncode:
-        return False
-    with locked(job_dir):
-        current = state(job_dir)
-        if current.get("revision") != revision:
+        result = subprocess.run(command, check=False)
+        if result.returncode:
             return False
         current["printed"] = True
         save_state(job_dir, current)
