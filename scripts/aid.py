@@ -1,12 +1,16 @@
 """Unix-socket broker and redacted client for a private material-aid workflow."""
 import argparse
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import socketserver
 import sqlite3
+import stat
 import subprocess
 import sys
 
@@ -177,19 +181,47 @@ def serve(socket_path, cases, socket_gid):
     if parent.st_uid != os.getuid() or parent.st_mode & 0o022:
         raise ValueError("Socket parent must be service-owned and protected")
     broker = Broker(cases)
-    # Never unlink an existing socket here. It can belong to a running broker.
-    with socketserver.UnixStreamServer(str(socket_path), Handler, bind_and_activate=False) as server:
-        server.broker = broker
-        server.server_bind()
-        inode = socket_path.stat()
+    lock_path = socket_path.with_name(socket_path.name + ".lock")
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock_fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        remove_orphan(socket_path)
+        with socketserver.UnixStreamServer(str(socket_path), Handler, bind_and_activate=False) as server:
+            server.broker = broker
+            server.server_bind()
+            inode = socket_path.stat()
+            try:
+                os.chown(socket_path, -1, socket_gid)
+                os.chmod(socket_path, 0o660)
+                server.server_activate()
+                server.serve_forever()
+            finally:
+                if socket_path.exists() and os.path.samestat(inode, socket_path.stat()):
+                    socket_path.unlink()
+
+
+def remove_orphan(socket_path):
+    try:
+        info = socket_path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError("Existing socket path is not a service-owned socket")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
         try:
-            os.chown(socket_path, -1, socket_gid)
-            os.chmod(socket_path, 0o660)
-            server.server_activate()
-            server.serve_forever()
-        finally:
-            if socket_path.exists() and os.path.samestat(inode, socket_path.stat()):
-                socket_path.unlink()
+            probe.connect(str(socket_path))
+        except OSError as error:
+            if error.errno != errno.ECONNREFUSED:
+                raise
+        else:
+            raise ValueError("A service is already listening on the socket")
+    if os.path.samestat(info, socket_path.lstat()):
+        socket_path.unlink()
+
+
+def terminate(_signal, _frame):
+    raise SystemExit(0)
 
 
 def main():
@@ -208,6 +240,7 @@ def main():
     args = parser.parse_args()
     if args.command == "serve":
         os.umask(0o077)
+        signal.signal(signal.SIGTERM, terminate)
         serve(args.socket, args.cases, args.socket_gid)
         return
     request = {"operation": args.action if args.command == "bot" else args.command,

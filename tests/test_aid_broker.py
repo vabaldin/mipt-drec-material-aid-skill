@@ -45,3 +45,42 @@ class BrokerTests(unittest.TestCase):
                 }),
                 {"medical": {"pharmacy": 13000}},
             )
+
+
+class RestartTests(unittest.TestCase):
+    def test_restart_recovers_orphan_and_terminates_cleanly(self):
+        import os
+        import socket
+        import subprocess
+        import time
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "broker.sock"
+            cases = root / "cases"
+            cases.mkdir(mode=0o700)
+            with socket.socket(socket.AF_UNIX) as orphan:
+                orphan.bind(str(path))
+            process = subprocess.Popen([
+                sys.executable, "-B", str(Path(sys.path[0]) / "aid.py"),
+                "--socket", str(path), "serve", "--cases", str(cases),
+                "--socket-gid", str(os.getgid()),
+            ])
+            try:
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        with socket.socket(socket.AF_UNIX) as client:
+                            client.connect(str(path))
+                            client.sendall(b"{}\n")
+                            self.assertIn(b"request_failed", client.recv(1024))
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        if process.poll() is not None or time.monotonic() > deadline:
+                            self.fail("broker did not replace the orphan socket")
+                        time.sleep(0.01)
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+            self.assertEqual(process.returncode, 0)
+            self.assertFalse(path.exists())
