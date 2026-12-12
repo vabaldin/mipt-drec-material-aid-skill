@@ -1,0 +1,16 @@
+[Unit]
+Description=Private material aid broker
+
+[Service]
+Type=simple
+User=aid
+Group=aid-clients
+RuntimeDirectory=aid
+RuntimeDirectoryMode=0750
+UMask=0077
+EnvironmentFile=/etc/aid/broker.env
+ExecStart=/opt/aid/.venv/bin/python /opt/aid/scripts/aid.py serve --cases /var/lib/aid/cases --socket-gid ${AID_SOCKET_GID}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
