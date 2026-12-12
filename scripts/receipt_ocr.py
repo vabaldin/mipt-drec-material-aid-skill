@@ -24,9 +24,10 @@ PAYMENT = re.compile(
 )
 PHONE_REGION = r"\(?[0-9]{3}\)?"
 PHONE_TAIL = r"[ .-]?[0-9]{3}[ .-]?[0-9]{2}[ .-]?[0-9]{2}(?![0-9])"
+LABELED_PHONE = rf"(?:(?:8[ .-]?)?{PHONE_REGION})?{PHONE_TAIL}"
 CONTACT = re.compile(
-    rf"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА|{PHONE_REGION}{PHONE_TAIL}))|"
-    rf"МОБ(?:ИЛЬНЫЙ)?\b(?=\.?\s*(?:[:+]|{PHONE_REGION}{PHONE_TAIL}))|E-?MAIL|ЭЛЕКТРОННАЯ\s+ПОЧТА|"
+    rf"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА|{LABELED_PHONE}))|"
+    rf"МОБ(?:ИЛЬНЫЙ)?\b(?=\.?\s*(?:[:+]|{LABELED_PHONE}))|E-?MAIL|ЭЛЕКТРОННАЯ\s+ПОЧТА|"
     r"АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА|РАСЧ[ЕЁ]ТА)|ПОКУПАТЕЛЬ)\b",
     re.IGNORECASE,
 )

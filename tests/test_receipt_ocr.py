@@ -52,6 +52,8 @@ class ReceiptTests(unittest.TestCase):
             "1. Телефон покупателя: 999 555 12 34",
             "Моб. 999 555 12 34",
             "Тел. 9995551234",
+            "Тел. 555-12-34",
+            "Телефон 5551234",
             "Пользователь 999 555 12 34",
             "Контакт 9995551234",
             "Контакт 999.555.12.34",
@@ -63,6 +65,13 @@ class ReceiptTests(unittest.TestCase):
                 self.assertEqual(receipt["items"], [
                     {"name": "Электронная книга", "amount_kopecks": 12990},
                 ])
+
+    def test_labeled_phone_with_domestic_prefix_is_ignored(self):
+        receipt = read_printed([
+            "ПРИХОД", "Телефон 8 999 555 12 34", "Чай 129,90", "ИТОГ 129,90",
+        ], fiscal_qr(PAYLOAD))
+        self.assertEqual(receipt["items"], [{"name": "Чай", "amount_kopecks": 12990}])
+        self.assertEqual(receipt["issues"], [])
 
     def test_phone_number_split_across_rows_is_not_exported(self):
         receipt = read_printed([
