@@ -36,6 +36,23 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(receipt["total_kopecks"], 1030)
         self.assertEqual(receipt["issues"], [])
 
+    def test_contact_header_does_not_enter_item_name(self):
+        receipt = read_printed([
+            "ПРИХОД", "Телефон магазина +7 (999) 555-12-34",
+            "Электронный термометр 129,90", "ИТОГ 129,90",
+        ], fiscal_qr(PAYLOAD))
+        self.assertEqual(receipt["items"], [{"name": "Электронный термометр", "amount_kopecks": 12990}])
+        self.assertEqual(receipt["issues"], [])
+
+    def test_split_total_and_quantity_rows(self):
+        receipt = read_printed([
+            "ПРИХОД", "25.11.2026 16:40", "Пластырь", "2 ×", "5,15 = 10,30",
+            "ИТОГ", "=10,30",
+        ], None)
+        self.assertEqual(receipt["items"], [{"name": "Пластырь", "amount_kopecks": 1030}])
+        self.assertEqual(receipt["total_kopecks"], 1030)
+        self.assertEqual(receipt["issues"], [])
+
     def test_bad_amount_and_return_require_review(self):
         receipt = read_printed([
             "ВОЗВРАТ ПРИХОДА", "Пластырь 2 × 30,00", "ИТОГ 128,90",

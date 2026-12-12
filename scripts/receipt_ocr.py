@@ -17,10 +17,20 @@ from urllib.parse import parse_qsl
 MONEY = r"[0-9]+(?:[ \u00a0][0-9]{3})*[.,][0-9]{2}"
 TOTAL = re.compile(r"^\W*(?:ИТОГ(?:О)?|К\s+ОПЛАТЕ)\b", re.IGNORECASE)
 PAYMENT = re.compile(
-    r"^\W*(?:НАЛИЧН\w*|БЕЗНАЛ\w*|ЭЛЕКТРОНН\w*|КАРТОЙ|СДАЧА|НДС|"
+    r"^\W*(?:НАЛИЧН\w*|БЕЗНАЛ\w*|ЭЛЕКТРОННЫМИ|ЭЛЕКТРОННЫЕ\s+СРЕДСТВА\s+ПЛАТЕЖА|КАРТОЙ|СДАЧА|НДС|"
     r"КАССИР|ИНН|РН\s*ККТ|ФН|ФД|ФПД?|СМЕНА|ЧЕК|КАССОВЫЙ\s+ЧЕК)\b",
     re.IGNORECASE,
 )
+CONTACT = re.compile(
+    r"^\W*(?:ТЕЛ(?:ЕФОН)?\.?|МОБ(?:ИЛЬНЫЙ)?\.?|E-?MAIL|"
+    r"ЭЛЕКТРОННАЯ\s+ПОЧТА|АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА)|ПОКУПАТЕЛЬ)\b",
+    re.IGNORECASE,
+)
+PRIVATE_TEXT = re.compile(
+    r"[\w.+-]+@[\w.-]+\.[\w-]+|(?:\+7|8)[ -]?\(?[0-9]{3}\)?"
+    r"[ -]?[0-9]{3}[ -]?[0-9]{2}[ -]?[0-9]{2}"
+)
+QUANTITY_PREFIX = re.compile(r"^[0-9]+(?:[.,][0-9]+)?\s*[xх×*]$", re.IGNORECASE)
 ITEM_HEADER = re.compile(r"^(?:НАИМЕНОВАНИЕ|КОЛИЧЕСТВО|ЦЕНА|СТОИМОСТЬ)\b", re.IGNORECASE)
 PRINT_DATE = re.compile(r"(?<!\d)([0-9]{2}\.[0-9]{2}\.[0-9]{4})\s+[0-9]{2}:[0-9]{2}")
 OPERATION = re.compile(r"^\s*(ВОЗВРАТ\s+ПРИХОДА|ВОЗВРАТ\s+РАСХОДА|ПРИХОД|РАСХОД)\s*$", re.IGNORECASE)
@@ -84,6 +94,8 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
     operation = None
     item_area = False
     footer = False
+    awaiting_total = False
+    split_quantity = False
     for original in lines:
         line = " ".join(original.split())
         if not line:
@@ -101,11 +113,20 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
                 pending.clear()
                 item_area = True
             continue
+        if awaiting_total:
+            standalone_total = LINE_AMOUNT.fullmatch(line.lstrip(" =:"))
+            if standalone_total:
+                printed_totals.append(kopecks(standalone_total[1]))
+                awaiting_total = False
+                continue
+            awaiting_total = False
         total_label = TOTAL.match(line)
         if total_label:
             amount = LINE_AMOUNT.search(line[total_label.end():])
             if amount:
                 printed_totals.append(kopecks(amount[1]))
+            else:
+                awaiting_total = True
             if pending and item_area:
                 issues.append("unreadable_item")
             pending.clear()
@@ -117,10 +138,20 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
             pending.clear()
             item_area = True
             continue
-        if PAYMENT.match(line) or printed_date:
+        if PAYMENT.match(line) or CONTACT.match(line) or printed_date:
             pending.clear()
+            split_quantity = False
+            continue
+        if PRIVATE_TEXT.search(line):
+            pending.clear()
+            split_quantity = False
+            if item_area:
+                issues.append("private_text_in_item_area")
             continue
         line = MARKER.sub("", NUMBERING.sub("", line))
+        if QUANTITY_PREFIX.fullmatch(line):
+            split_quantity = True
+            continue
         tail = LINE_AMOUNT.search(line)
         quantity = QUANTITY.search(line)
         if tail is not None and quantity is not None and quantity.end() >= tail.end():
@@ -135,6 +166,14 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
             continue
         prefix = line[:tail.start()].strip(" =:|-")
         prefix = QUANTITY.sub("", prefix).strip(" =:|-")
+        if split_quantity:
+            split_quantity = False
+            if re.fullmatch(MONEY, prefix):
+                prefix = ""
+            else:
+                pending.clear()
+                issues.append("unreadable_item")
+                continue
         # A standalone price needs a preceding item name.
         if not prefix and not pending:
             if item_area:
