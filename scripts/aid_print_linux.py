@@ -33,7 +33,9 @@ def main():
     operation.set_n_pages(document.get_n_pages())
     operation.connect("draw-page", draw_page, document)
     result = operation.run(Gtk.PrintOperationAction.PRINT_DIALOG, None)
-    return 0 if result == Gtk.PrintOperationResult.APPLY else 1
+    settings = operation.get_print_settings()
+    queued = result == Gtk.PrintOperationResult.APPLY and settings and not settings.has_key("output-uri")
+    return 0 if queued else 1
 
 
 if __name__ == "__main__":

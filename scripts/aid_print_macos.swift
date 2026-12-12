@@ -10,4 +10,5 @@ let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 app.activate()
 operation.showsPrintPanel = true
-exit(operation.run() ? 0 : 1)
+let submitted = operation.run()
+exit(submitted && operation.printInfo.jobDisposition == .spool ? 0 : 1)

@@ -15,13 +15,13 @@ import uuid
 
 
 @contextlib.contextmanager
-def locked(job_dir):
+def locked(job_dir, *, blocking=True):
     job_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     metadata = job_dir.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
         raise ValueError("Print job directory must be private")
     with (job_dir / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        fcntl.flock(lock, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
 
@@ -168,12 +168,15 @@ def register_scan(job_dir, scan, revision):
 
 
 def signed_scan(job_dir: Path) -> Path | None:
-    with locked(job_dir):
-        current = state(job_dir)
-        if not current.get("printed"):
-            return None
-        path = job_dir / current["revision"] / "signed-scan.pdf"
-        return path if path.is_file() else None
+    try:
+        with locked(job_dir):
+            current = state(job_dir)
+            if not current.get("printed"):
+                return None
+            path = job_dir / current["revision"] / "signed-scan.pdf"
+            return path if path.is_file() else None
+    except BlockingIOError:
+        return None
 
 
 def main():
