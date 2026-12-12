@@ -58,7 +58,7 @@ def fill_phone(source, destination, marker, phone):
             visible = "".join(element.xpath("./*/descendant-or-self::w:t/text()"))
             runs = paragraph.runs
             plain = "".join(run.text for run in runs)
-            if marker in visible and visible != plain:
+            if visible != plain and (marker in visible or marker in plain):
                 raise ValueError("Unsupported phone field structure")
             start = plain.find(marker)
             while start >= 0:

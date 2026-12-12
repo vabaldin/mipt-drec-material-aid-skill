@@ -47,6 +47,30 @@ class PrintTests(unittest.TestCase):
             aid_print.fill_phone(input_file, output_file, "[PHONE]", "+70000000000")
         self.assertFalse(output_file.exists())
 
+    @unittest.skipUnless(find_spec("docx"), "python-docx is unavailable")
+    def test_hyperlink_text_prevents_a_false_marker_across_runs(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+
+        document = Document()
+        paragraph = document.add_paragraph()
+        paragraph.add_run("[[PH")
+        link = OxmlElement("w:hyperlink")
+        run = OxmlElement("w:r")
+        text = OxmlElement("w:t")
+        text.text = "intervening text"
+        run.append(text)
+        link.append(run)
+        paragraph._p.append(link)
+        paragraph.add_run("ONE]]")
+        input_file = self.directory / "in.docx"
+        output_file = self.directory / "out.docx"
+        document.save(input_file)
+
+        with self.assertRaisesRegex(ValueError, "Unsupported phone field structure"):
+            aid_print.fill_phone(input_file, output_file, "[[PHONE]]", "+70000000000")
+        self.assertFalse(output_file.exists())
+
     def test_signed_scan_requires_approved_current_revision(self):
         scan = self.directory / "scan.pdf"
         scan.write_bytes(b"synthetic pdf")
