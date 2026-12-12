@@ -1,6 +1,7 @@
 """Extract a minimal, offline JSON projection of a privately held receipt PDF."""
 
 import argparse
+from collections import Counter
 import csv
 from contextlib import closing
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from urllib.parse import parse_qsl
 
 
 MONEY = r"[0-9]+(?:[ \u00a0][0-9]{3})*[.,][0-9]{2}"
+NEGATIVE_AMOUNT = re.compile(r"[-−]\s*" + MONEY)
 TOTAL = re.compile(r"^\W*(?:ИТОГ(?:О)?|К\s+ОПЛАТЕ)\b", re.IGNORECASE)
 PAYMENT = re.compile(
     r"^\W*(?:НАЛИЧН\w*|БЕЗНАЛ\w*|ЭЛЕКТРОННЫМИ|ЭЛЕКТРОННЫЕ\s+СРЕДСТВА\s+ПЛАТЕЖА|КАРТОЙ|СДАЧА|НДС|"
@@ -22,25 +24,27 @@ PAYMENT = re.compile(
     re.IGNORECASE,
 )
 CONTACT = re.compile(
-    r"^\W*(?:ТЕЛ(?:ЕФОН)?\b\.?(?=\s*(?:[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА))|E-?MAIL|"
-    r"ЭЛЕКТРОННАЯ\s+ПОЧТА|АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА|РАСЧ[ЕЁ]ТА)|ПОКУПАТЕЛЬ)\b",
+    r"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+0-9]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА))|"
+    r"МОБ(?:ИЛЬНЫЙ)?\b(?=\.?\s*[:+0-9])|E-?MAIL|ЭЛЕКТРОННАЯ\s+ПОЧТА|"
+    r"АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА|РАСЧ[ЕЁ]ТА)|ПОКУПАТЕЛЬ)\b",
     re.IGNORECASE,
 )
 PRIVATE_TEXT = re.compile(
     r"[\w.+-]+@[\w.-]+\.[\w-]+|(?:\+7|8)[ -]?\(?[0-9]{3}\)?"
     r"[ -]?[0-9]{3}[ -]?[0-9]{2}[ -]?[0-9]{2}"
+    r"|(?<![0-9])\(?[0-9]{3}\)?[ -][0-9]{3}[ -][0-9]{2}[ -][0-9]{2}(?![0-9])"
 )
 QUANTITY_PREFIX = re.compile(r"^[0-9]+(?:[.,][0-9]+)?\s*[xх×*]$", re.IGNORECASE)
 ITEM_HEADER = re.compile(r"^(?:НАИМЕНОВАНИЕ|КОЛИЧЕСТВО|ЦЕНА|СТОИМОСТЬ)\b", re.IGNORECASE)
 PRINT_DATE = re.compile(r"(?<!\d)([0-9]{2}\.[0-9]{2}\.[0-9]{4})\s+[0-9]{2}:[0-9]{2}")
 OPERATION = re.compile(r"^\s*(ВОЗВРАТ\s+ПРИХОДА|ВОЗВРАТ\s+РАСХОДА|ПРИХОД|РАСХОД)\s*$", re.IGNORECASE)
 QUANTITY = re.compile(r"[0-9]+(?:[.,][0-9]+)?\s*[xх×*]\s*" + MONEY, re.IGNORECASE)
-NUMBERING = re.compile(r"^\s*(?:№\s*)?[0-9]+[.)]\s*")
+NUMBERING = re.compile(r"^\s*(?:№\s*)?[0-9]+(?:\.(?![0-9])|\))\s*")
 MARKER = re.compile(r"^(?:\[М[+\-]?\]|\[M[+\-]?\])\s*", re.IGNORECASE)
 LINE_AMOUNT = re.compile(r"(" + MONEY + r")\s*(?:₽|РУБ\.?|Р\.)?\s*$", re.IGNORECASE)
 
-OPERATIONS = {
-    "1": "purchase", "2": "return", "3": "expense", "4": "expense_return",
+FISCAL_OPERATIONS = {"1": "purchase", "2": "return", "3": "expense", "4": "expense_return"}
+PRINTED_OPERATIONS = {
     "ПРИХОД": "purchase", "ВОЗВРАТ ПРИХОДА": "return",
     "РАСХОД": "expense", "ВОЗВРАТ РАСХОДА": "expense_return",
 }
@@ -78,7 +82,7 @@ def fiscal_qr(payload: str, y: float = 0) -> FiscalQR | None:
         identity = tuple(fields[key] for key in ("fn", "i", "fp"))
         if any(not re.fullmatch(r"[0-9]{1,24}", field) for field in identity):
             return None
-        operation = OPERATIONS[fields["n"]]
+        operation = FISCAL_OPERATIONS[fields["n"]]
         return FiscalQR(dt.date().isoformat(), kopecks(fields["s"]), operation,
                         (identity[0], str(int(identity[1])), str(int(identity[2]))), y)
     except (ValueError, KeyError):
@@ -108,10 +112,23 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
                 pass
         op = OPERATION.fullmatch(line)
         if op:
-            operation = OPERATIONS[" ".join(op[1].upper().split())]
-            if not footer:
-                pending.clear()
-                item_area = True
+            if operation is not None or footer:
+                issues.append("ambiguous_receipt_boundary")
+                awaiting_total = False
+                continue
+            operation = PRINTED_OPERATIONS[" ".join(op[1].upper().split())]
+            pending.clear()
+            item_area = True
+            split_quantity = False
+            continue
+        total_label = TOTAL.match(line)
+        if (not footer or awaiting_total or total_label) and NEGATIVE_AMOUNT.search(line):
+            issues.append("negative_amount")
+            pending.clear()
+            split_quantity = False
+            awaiting_total = False
+            if total_label:
+                footer = True
             continue
         if awaiting_total:
             standalone_total = LINE_AMOUNT.fullmatch(line.lstrip(" =:"))
@@ -120,7 +137,6 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
                 awaiting_total = False
                 continue
             awaiting_total = False
-        total_label = TOTAL.match(line)
         if total_label:
             amount = LINE_AMOUNT.search(line[total_label.end():])
             if amount:
@@ -138,7 +154,8 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
             pending.clear()
             item_area = True
             continue
-        if PAYMENT.match(line) or CONTACT.match(line) or printed_date:
+        item_line = MARKER.sub("", NUMBERING.sub("", line))
+        if PAYMENT.match(line) or CONTACT.match(item_line) or printed_date:
             pending.clear()
             split_quantity = False
             continue
@@ -148,7 +165,7 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
             if item_area:
                 issues.append("private_text_in_item_area")
             continue
-        line = MARKER.sub("", NUMBERING.sub("", line))
+        line = item_line
         if QUANTITY_PREFIX.fullmatch(line):
             split_quantity = True
             continue
@@ -182,6 +199,9 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
             continue
         name = " ".join([*pending, prefix]).strip()
         pending.clear()
+        if PRIVATE_TEXT.search(name):
+            issues.append("private_text_in_item_area")
+            continue
         if not re.search(r"[^\W\d_]", name):
             issues.append("unreadable_item")
             continue
@@ -267,6 +287,28 @@ def page_receipts(rows: list[tuple[float, str]], codes: list[FiscalQR]) -> list[
     return receipts
 
 
+def merge_duplicate(previous: dict, receipt: dict) -> None:
+    def item_counts(value):
+        return Counter((item["name"], item["amount_kopecks"]) for item in value["items"])
+
+    if (previous["total_kopecks"] != receipt["total_kopecks"]
+            or previous["date"] != receipt["date"]
+            or previous["operation"] != receipt["operation"]
+            or (previous["status"] == "ready" and not receipt["issues"]
+                and item_counts(previous) != item_counts(receipt))):
+        previous["issues"] = sorted(set(previous["issues"] + ["conflicting_duplicate"]))
+        previous["status"] = "needs_review"
+    elif ("conflicting_duplicate" not in previous["issues"]
+          and previous["status"] != "ready" and not receipt["issues"]):
+        receipt_id = previous["id"]
+        previous.clear()
+        previous.update(receipt)
+        previous["id"] = receipt_id
+        previous["status"] = "ready"
+        for idx, item in enumerate(previous["items"], 1):
+            item["id"] = f"{receipt_id}-{idx}"
+
+
 def extract(path: Path, tesseract: str) -> dict:
     try:
         import pypdfium2 as pdfium
@@ -318,20 +360,7 @@ def extract(path: Path, tesseract: str) -> dict:
                 if qr:
                     previous = seen.get(qr.identity)
                     if previous is not None:
-                        if (previous["total_kopecks"] != receipt["total_kopecks"]
-                            or previous["date"] != receipt["date"]
-                            or previous["operation"] != receipt["operation"]):
-                            previous["issues"] = sorted(set(previous["issues"] + ["conflicting_duplicate"]))
-                            previous["status"] = "needs_review"
-                        elif ("conflicting_duplicate" not in previous["issues"]
-                              and previous["status"] != "ready" and not receipt["issues"]):
-                            receipt_id = previous["id"]
-                            previous.clear()
-                            previous.update(receipt)
-                            previous["id"] = receipt_id
-                            previous["status"] = "ready"
-                            for idx, item in enumerate(previous["items"], 1):
-                                item["id"] = f"{receipt_id}-{idx}"
+                        merge_duplicate(previous, receipt)
                         continue
                     seen[qr.identity] = receipt
                 receipt_id = f"r{len(receipts) + 1}"
