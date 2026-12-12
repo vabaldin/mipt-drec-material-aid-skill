@@ -53,6 +53,8 @@ class ReceiptTests(unittest.TestCase):
             "Моб. 999 555 12 34",
             "Тел. 9995551234",
             "Пользователь 999 555 12 34",
+            "Контакт 9995551234",
+            "Контакт 999.555.12.34",
         ]:
             with self.subTest(contact=contact):
                 receipt = read_printed([
@@ -74,12 +76,23 @@ class ReceiptTests(unittest.TestCase):
             ("Чай -10,00", ["ИТОГ -10,00"]),
             ("Чай 10,00", ["ИТОГ", "= −10,00"]),
             ("Чай 2 × -5,00 = 10,00", ["ИТОГ 10,00"]),
+            ("Чай 2x-5.00 = 10.00", ["ИТОГ 10,00"]),
+            ("Чай-10,00", ["ИТОГ 10,00"]),
         ]:
             with self.subTest(item=item, total_rows=total_rows):
                 receipt = read_printed(["ПРИХОД", "25.11.2026 16:40", item, *total_rows], None)
                 self.assertIn("negative_amount", receipt["issues"])
                 if item != "Чай 10,00":
                     self.assertEqual(receipt["items"], [])
+
+    def test_phone_product_and_hyphenated_product_code_are_retained(self):
+        for name in ["Телефон", "Адаптер USB-C-3.00"]:
+            with self.subTest(name=name):
+                receipt = read_printed([
+                    "ПРИХОД", "25.11.2026 16:40", f"{name} 10,00", "ИТОГ 10,00",
+                ], None)
+                self.assertEqual(receipt["items"], [{"name": name, "amount_kopecks": 1000}])
+                self.assertEqual(receipt["issues"], [])
 
     def test_second_receipt_after_total_requires_review_without_second_total(self):
         receipt = read_printed([

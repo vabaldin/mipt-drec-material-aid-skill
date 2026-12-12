@@ -16,23 +16,24 @@ from urllib.parse import parse_qsl
 
 
 MONEY = r"[0-9]+(?:[ \u00a0][0-9]{3})*[.,][0-9]{2}"
-NEGATIVE_AMOUNT = re.compile(r"[-−]\s*" + MONEY)
 TOTAL = re.compile(r"^\W*(?:ИТОГ(?:О)?|К\s+ОПЛАТЕ)\b", re.IGNORECASE)
 PAYMENT = re.compile(
     r"^\W*(?:НАЛИЧН\w*|БЕЗНАЛ\w*|ЭЛЕКТРОННЫМИ|ЭЛЕКТРОННЫЕ\s+СРЕДСТВА\s+ПЛАТЕЖА|КАРТОЙ|СДАЧА|НДС|"
     r"КАССИР|ИНН|РН\s*ККТ|ФН|ФД|ФПД?|СМЕНА|ЧЕК|КАССОВЫЙ\s+ЧЕК)\b",
     re.IGNORECASE,
 )
+PHONE_REGION = r"\(?[0-9]{3}\)?"
+PHONE_TAIL = r"[ .-]?[0-9]{3}[ .-]?[0-9]{2}[ .-]?[0-9]{2}(?![0-9])"
 CONTACT = re.compile(
-    r"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+0-9]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА))|"
-    r"МОБ(?:ИЛЬНЫЙ)?\b(?=\.?\s*[:+0-9])|E-?MAIL|ЭЛЕКТРОННАЯ\s+ПОЧТА|"
+    rf"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА|{PHONE_REGION}{PHONE_TAIL}))|"
+    rf"МОБ(?:ИЛЬНЫЙ)?\b(?=\.?\s*(?:[:+]|{PHONE_REGION}{PHONE_TAIL}))|E-?MAIL|ЭЛЕКТРОННАЯ\s+ПОЧТА|"
     r"АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА|РАСЧ[ЕЁ]ТА)|ПОКУПАТЕЛЬ)\b",
     re.IGNORECASE,
 )
 PRIVATE_TEXT = re.compile(
-    r"[\w.+-]+@[\w.-]+\.[\w-]+|(?:\+7|8)[ -]?\(?[0-9]{3}\)?"
-    r"[ -]?[0-9]{3}[ -]?[0-9]{2}[ -]?[0-9]{2}"
-    r"|(?<![0-9])\(?[0-9]{3}\)?[ -][0-9]{3}[ -][0-9]{2}[ -][0-9]{2}(?![0-9])"
+    rf"[\w.+-]+@[\w.-]+\.[\w-]+|(?<![0-9])(?:"
+    rf"(?:(?:\+7|8)[ .-]?{PHONE_REGION}|\(?9[0-9]{{2}}\)?){PHONE_TAIL}"
+    rf"|{PHONE_REGION}[ .-][0-9]{{3}}[ .-][0-9]{{2}}[ .-][0-9]{{2}}(?![0-9]))"
 )
 QUANTITY_PREFIX = re.compile(r"^[0-9]+(?:[.,][0-9]+)?\s*[xх×*]$", re.IGNORECASE)
 ITEM_HEADER = re.compile(r"^(?:НАИМЕНОВАНИЕ|КОЛИЧЕСТВО|ЦЕНА|СТОИМОСТЬ)\b", re.IGNORECASE)
@@ -42,6 +43,10 @@ QUANTITY = re.compile(r"[0-9]+(?:[.,][0-9]+)?\s*[xх×*]\s*" + MONEY, re.IGNOREC
 NUMBERING = re.compile(r"^\s*(?:№\s*)?[0-9]+(?:\.(?![0-9])|\))\s*")
 MARKER = re.compile(r"^(?:\[М[+\-]?\]|\[M[+\-]?\])\s*", re.IGNORECASE)
 LINE_AMOUNT = re.compile(r"(" + MONEY + r")\s*(?:₽|РУБ\.?|Р\.)?\s*$", re.IGNORECASE)
+NEGATIVE_AMOUNT = re.compile(
+    rf"(?:(?<!\w)|[0-9][xх])[-−]\s*{MONEY}(?![0-9])|[-−]\s*{LINE_AMOUNT.pattern}",
+    re.IGNORECASE,
+)
 
 FISCAL_OPERATIONS = {"1": "purchase", "2": "return", "3": "expense", "4": "expense_return"}
 PRINTED_OPERATIONS = {
