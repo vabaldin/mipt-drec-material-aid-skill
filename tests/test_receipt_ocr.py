@@ -103,6 +103,15 @@ class ReceiptTests(unittest.TestCase):
                 self.assertEqual(receipt["items"], [{"name": name, "amount_kopecks": 1000}])
                 self.assertEqual(receipt["issues"], [])
 
+    def test_phone_label_with_decimal_price_is_a_product(self):
+        for price, expected in [("1234567,89", 123456789), ("9995551234.56", 999555123456)]:
+            with self.subTest(price=price):
+                receipt = read_printed([
+                    "ПРИХОД", "25.11.2026 16:40", f"Телефон {price}", f"ИТОГ {price}",
+                ], None)
+                self.assertEqual(receipt["items"], [{"name": "Телефон", "amount_kopecks": expected}])
+                self.assertEqual(receipt["issues"], [])
+
     def test_second_receipt_after_total_requires_review_without_second_total(self):
         receipt = read_printed([
             "ПРИХОД", "25.11.2026 16:40", "Чай 10,00", "ИТОГ 10,00",

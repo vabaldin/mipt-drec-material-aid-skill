@@ -23,7 +23,8 @@ PAYMENT = re.compile(
     re.IGNORECASE,
 )
 PHONE_REGION = r"\(?[0-9]{3}\)?"
-PHONE_TAIL = r"[ .-]?[0-9]{3}[ .-]?[0-9]{2}[ .-]?[0-9]{2}(?![0-9])"
+PHONE_END = r"(?![0-9]|[.,][0-9])"
+PHONE_TAIL = rf"[ .-]?[0-9]{{3}}[ .-]?[0-9]{{2}}[ .-]?[0-9]{{2}}{PHONE_END}"
 LABELED_PHONE = rf"(?:(?:8[ .-]?)?{PHONE_REGION})?{PHONE_TAIL}"
 CONTACT = re.compile(
     rf"^\W*(?:ТЕЛ(?:ЕФОН)?\b(?=\.?\s*(?:[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА|МАГАЗИНА|{LABELED_PHONE}))|"
@@ -34,7 +35,7 @@ CONTACT = re.compile(
 PRIVATE_TEXT = re.compile(
     rf"[\w.+-]+@[\w.-]+\.[\w-]+|(?<![0-9])(?:"
     rf"(?:(?:\+7|8)[ .-]?{PHONE_REGION}|\(?9[0-9]{{2}}\)?){PHONE_TAIL}"
-    rf"|{PHONE_REGION}[ .-][0-9]{{3}}[ .-][0-9]{{2}}[ .-][0-9]{{2}}(?![0-9]))"
+    rf"|{PHONE_REGION}[ .-][0-9]{{3}}[ .-][0-9]{{2}}[ .-][0-9]{{2}}{PHONE_END})"
 )
 QUANTITY_PREFIX = re.compile(r"^[0-9]+(?:[.,][0-9]+)?\s*[xх×*]$", re.IGNORECASE)
 ITEM_HEADER = re.compile(r"^(?:НАИМЕНОВАНИЕ|КОЛИЧЕСТВО|ЦЕНА|СТОИМОСТЬ)\b", re.IGNORECASE)
