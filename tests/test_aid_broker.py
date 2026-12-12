@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,23 @@ class BrokerTests(unittest.TestCase):
 
     def test_live_flow_disables_without_fixture(self):
         self.assertEqual(self.call("advance"), {"status": "bot_flow_not_configured"})
+
+    def test_status_closes_database_connection(self):
+        connection = sqlite3.connect(self.case / "state.sqlite3")
+        self.addCleanup(connection.close)
+        with patch("aid.sqlite3.connect", return_value=connection):
+            self.assertEqual(self.call("status"), {"status": "draft"})
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute("SELECT 1")
+
+    def test_rejects_malformed_category_map(self):
+        (self.case / "categories.json").write_text(json.dumps({"medical": "pharmacy"}))
+        receipt = {"status": "ready", "operation": "purchase", "items": [
+            {"id": "r1-1", "amount_kopecks": 12990},
+        ]}
+        with patch.object(self.broker, "receipts", return_value={"receipts": [receipt]}):
+            with self.assertRaisesRegex(ValueError, "Invalid category map"):
+                self.call("assign", assignments={"r1-1": ["medical", "harm"]})
 
     def test_assigns_only_ready_items_using_integer_kopecks(self):
         (self.case / "categories.json").write_text(json.dumps({"medical": ["pharmacy"]}))

@@ -1,5 +1,6 @@
 """Unix-socket broker and redacted client for a private material-aid workflow."""
 import argparse
+from contextlib import closing
 import errno
 import fcntl
 import json
@@ -52,7 +53,7 @@ class Broker:
             raise ValueError
         if operation == "receipts":
             return self.receipts(case)
-        with sqlite3.connect(case / "state.sqlite3") as db:
+        with closing(sqlite3.connect(case / "state.sqlite3")) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             if operation == "assign":
                 if self.get(db, "status", "draft") != "draft":
@@ -101,6 +102,12 @@ class Broker:
 
     def assign(self, case, assignments):
         categories = json.loads((case / "categories.json").read_text())
+        if not isinstance(categories, dict) or any(
+            not isinstance(subcategories, list)
+            or not all(isinstance(subcategory, str) for subcategory in subcategories)
+            for subcategories in categories.values()
+        ):
+            raise ValueError("Invalid category map")
         if not isinstance(assignments, dict):
             raise ValueError
         items = {}

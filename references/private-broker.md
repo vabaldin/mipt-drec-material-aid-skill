@@ -2,7 +2,9 @@
 
 Install the scripts from a reviewed copy the agent cannot modify. Create a dedicated service account and a separate client group. Give the agent membership only in the client group. Make the socket directory service-owned and group-traversable. Keep case storage service-owned with mode 0700. Use the examples under `deploy/` or run the same process in the foreground.
 
-On Linux, set the numeric client group ID as `AID_SOCKET_GID` in the protected service environment file. On macOS, substitute that group ID in the launchd template and provision the socket directory before starting the service. Provision `AID_CONTACT_PHONE` in the private service process environment. Do not put its value in a published service definition or a shared shell profile. Set `AID_SOCKET` on clients if the socket is outside `/run/aid/aid.sock`.
+On Linux, set the numeric client group ID as `AID_SOCKET_GID` in the protected service environment file. On macOS, set `GroupName` to the client group and substitute its numeric ID in the launchd template. Before starting the service, provision the socket directory with the service account as owner and the client group as group. Provision `AID_CONTACT_PHONE` in the private service process environment. Do not put its value in a published service definition or a shared shell profile. Set `AID_SOCKET` on clients if the socket is outside `/run/aid/aid.sock`.
+
+Install the receipt extractor and its dependencies for receipt and assignment commands. Install the print module and its dependencies before running the form and scan steps.
 
 Run `python scripts/aid.py receipts CASE_ID` and review item IDs. Submit assignments with `python scripts/aid.py assign CASE_ID`, passing a JSON object such as `{"r1-1":["medical","pharmacy"]}` on stdin. Then run `python scripts/aid.py bot advance CASE_ID` or `python scripts/aid.py bot status CASE_ID`. These commands return only sanitized receipt records or status codes. The operator owns the category map. Its format is a JSON object mapping category IDs to lists of subcategory IDs.
 

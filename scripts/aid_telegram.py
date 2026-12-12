@@ -1,5 +1,6 @@
 """Private Telegram adapter. The broker ships with a simulated flow only."""
 
+import asyncio
 from pathlib import Path
 
 
@@ -118,7 +119,7 @@ class PinnedBot:
                     output.write(chunk)
                 if received != document.size:
                     raise ValueError("Incomplete attachment")
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             # The caller provides a fresh path in private case storage.
             destination.unlink(missing_ok=True)
             raise

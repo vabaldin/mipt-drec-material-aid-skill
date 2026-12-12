@@ -4,6 +4,7 @@
 <dict>
   <key>Label</key><string>org.mipt.aid</string>
   <key>UserName</key><string>aid</string>
+  <key>GroupName</key><string>aid-clients</string>
   <key>ProgramArguments</key>
   <array>
     <string>/opt/aid/.venv/bin/python</string>
