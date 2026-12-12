@@ -22,8 +22,8 @@ PAYMENT = re.compile(
     re.IGNORECASE,
 )
 CONTACT = re.compile(
-    r"^\W*(?:ТЕЛ(?:ЕФОН)?\.?|МОБ(?:ИЛЬНЫЙ)?\.?|E-?MAIL|"
-    r"ЭЛЕКТРОННАЯ\s+ПОЧТА|АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА)|ПОКУПАТЕЛЬ)\b",
+    r"^\W*(?:ТЕЛ(?:ЕФОН)?\.?\s*(?=[:+]|ПОКУПАТЕЛЯ|ПРОДАВЦА)|E-?MAIL|"
+    r"ЭЛЕКТРОННАЯ\s+ПОЧТА|АДРЕС\s+(?:ПОКУПАТЕЛЯ|ПРОДАВЦА|РАСЧ[ЕЁ]ТА)|ПОКУПАТЕЛЬ)\b",
     re.IGNORECASE,
 )
 PRIVATE_TEXT = re.compile(
@@ -155,8 +155,9 @@ def read_printed(lines: list[str], qr: FiscalQR | None) -> dict:
         tail = LINE_AMOUNT.search(line)
         quantity = QUANTITY.search(line)
         if tail is not None and quantity is not None and quantity.end() >= tail.end():
-            issues.append("unreadable_item")
-            pending.clear()
+            name_before_quantity = line[:quantity.start()].strip(" =:|-")
+            if name_before_quantity:
+                pending.append(name_before_quantity)
             continue
         if tail is None:
             if re.search(r"[^\W\d_]", line):
