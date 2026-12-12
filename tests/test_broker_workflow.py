@@ -64,6 +64,7 @@ class BrokerWorkflowTests(unittest.TestCase):
             {"id": "r1-1", "amount_kopecks": 150},
         ]}]}
         with patch.object(self.broker, "receipts", return_value=extracted):
+            self.assertEqual(self.call("receipts"), extracted)
             self.assertEqual(
                 self.call("assign", assignments={"r1-1": ["study", "books"]}),
                 {"status": "assigned"},
